@@ -1,0 +1,995 @@
+[
+    {
+        "id": "f640083418cd5e89",
+        "type": "tab",
+        "label": "P4 · Emmagatzematge i visualització",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "p4invtab0000001",
+        "type": "tab",
+        "label": "P4 · Inventari (PostgreSQL)",
+        "disabled": false,
+        "info": "Pàgina de gestió de l'inventari de dispositius (exercici 5).\nLa taula dispositius és a la base de dades inventari de PostgreSQL.",
+        "env": []
+    },
+    {
+        "id": "p4simtab0000001",
+        "type": "tab",
+        "label": "P4 · Nodes simulats",
+        "disabled": false,
+        "info": "Quatre dispositius simulats (node02-node05) que publiquen al broker amb el mateix tema i format que el node01 real (exercici 5).",
+        "env": []
+    },
+    {
+        "id": "f2bf891951e2e2fe",
+        "type": "tab",
+        "label": "P4 · Alarmes",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "8aa1e93e69cdc864",
+        "type": "mqtt in",
+        "z": "f640083418cd5e89",
+        "name": "Telemetria (tots els nodes)",
+        "topic": "uvic/se2627/pauvila/+/telemetria/+",
+        "qos": "0",
+        "datatype": "utf8",
+        "broker": "p3broker0000001",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 110,
+        "y": 160,
+        "wires": [
+            [
+                "81678a1ea4349d7f"
+            ]
+        ]
+    },
+    {
+        "id": "81678a1ea4349d7f",
+        "type": "function",
+        "z": "f640083418cd5e89",
+        "name": "Valida i prepara el punt",
+        "func": "// El tema és: uvic/se2627/pauvila/<device_id>/telemetria/<magnitud>\nconst parts = msg.topic.split(\"/\");\n\n// 1. Convertir el text del missatge en un objecte\nlet dades;\ntry {\n    dades = JSON.parse(msg.payload);\n} catch (e) {\n    node.warn(\"Descartat, no és JSON: \" + msg.payload);\n    return null;\n}\n\n// 2. Ha de portar un \"valor\" que sigui un número\nif (!dades || typeof dades.valor !== \"number\") {\n    node.warn(\"Descartat, sense valor numèric: \" + msg.payload);\n    return null;\n}\n\n// 3. L'hora del node (ts, en segons). Si no en porta, la del Raspberry\nlet hora;\nif (dades.ts) {\n    hora = new Date(dades.ts * 1000);\n} else {\n    hora = new Date();\n}\n\n// 4. El punt per a InfluxDB: [fields, tags]\nmsg.payload = [\n    { valor: dades.valor, time: hora },\n    { device_id: parts[3], magnitud: parts[5] }\n];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 440,
+        "y": 160,
+        "wires": [
+            [
+                "f9fff6485f06189a",
+                "5eae721ef38d1eeb"
+            ]
+        ]
+    },
+    {
+        "id": "f9fff6485f06189a",
+        "type": "influxdb out",
+        "z": "f640083418cd5e89",
+        "influxdb": "939312a7be3def60",
+        "name": "Escriu a InfluxDB",
+        "measurement": "telemetria",
+        "precision": "",
+        "retentionPolicy": "calenta",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "bucket",
+        "x": 690,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "5eae721ef38d1eeb",
+        "type": "debug",
+        "z": "f640083418cd5e89",
+        "name": "debug 3",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 660,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "p4invnotif00001",
+        "type": "ui-notification",
+        "z": "p4invtab0000001",
+        "ui": "p3uibase000001",
+        "position": "top right",
+        "colorDefault": true,
+        "color": null,
+        "displayTime": "4",
+        "showCountdown": true,
+        "outputs": 0,
+        "allowDismiss": true,
+        "dismissText": "D'acord",
+        "allowConfirm": false,
+        "confirmText": "Confirm",
+        "raw": false,
+        "className": "",
+        "name": "Avís a l'usuari",
+        "x": 1090,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "p4invcomment001",
+        "type": "comment",
+        "z": "p4invtab0000001",
+        "name": "1. Llista de dispositius",
+        "info": "Llegeix tota la taula i la mostra al dashboard.\nEs fa en engegar, amb el botó i després de cada alta, canvi o baixa.",
+        "x": 150,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "p4invinject0001",
+        "type": "inject",
+        "z": "p4invtab0000001",
+        "name": "En engegar",
+        "props": [],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "",
+        "x": 130,
+        "y": 100,
+        "wires": [
+            [
+                "p4invfnllista01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invbutton0001",
+        "type": "ui-button",
+        "z": "p4invtab0000001",
+        "group": "p4invgrup000001",
+        "name": "",
+        "label": "Actualitza la llista",
+        "order": 2,
+        "width": 6,
+        "height": 1,
+        "emulateClick": false,
+        "tooltip": "",
+        "color": "",
+        "bgcolor": "",
+        "className": "",
+        "icon": "",
+        "iconPosition": "left",
+        "payload": "",
+        "payloadType": "str",
+        "topic": "topic",
+        "topicType": "msg",
+        "buttonColor": "",
+        "textColor": "",
+        "iconColor": "",
+        "enableClick": true,
+        "enablePointerdown": false,
+        "pointerdownPayload": "",
+        "pointerdownPayloadType": "str",
+        "enablePointerup": false,
+        "pointerupPayload": "",
+        "pointerupPayloadType": "str",
+        "x": 150,
+        "y": 140,
+        "wires": [
+            [
+                "p4invfnllista01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnllista01",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Demana la llista",
+        "func": "// Missatge nou i buit: la consulta de la llista no porta cap valor\nreturn {};",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 120,
+        "wires": [
+            [
+                "p4invpgselect01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invpgselect01",
+        "type": "postgresql",
+        "z": "p4invtab0000001",
+        "name": "Llegeix dispositius",
+        "query": "SELECT device_id, ubicacio FROM dispositius ORDER BY device_id;",
+        "postgreSQLConfig": "p4invpgcfg00001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 580,
+        "y": 120,
+        "wires": [
+            [
+                "p4invtable00001"
+            ]
+        ]
+    },
+    {
+        "id": "p4invtable00001",
+        "type": "ui-table",
+        "z": "p4invtab0000001",
+        "group": "p4invgrup000001",
+        "name": "",
+        "label": "Dispositius",
+        "order": 1,
+        "width": 6,
+        "height": 0,
+        "maxrows": 0,
+        "passthru": false,
+        "autocols": true,
+        "showSearch": false,
+        "deselect": true,
+        "selectionType": "none",
+        "columns": [],
+        "mobileBreakpoint": "sm",
+        "mobileBreakpointType": "defaults",
+        "action": "replace",
+        "className": "",
+        "x": 800,
+        "y": 120,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "p4invcomment002",
+        "type": "comment",
+        "z": "p4invtab0000001",
+        "name": "2. Donar d'alta",
+        "info": "Comprova que no hi hagi camps buits i fa l'INSERT amb paràmetres ($1, $2).\nSi el device_id ja existeix, la base de dades no afegeix res (ON CONFLICT DO NOTHING) i no retorna cap fila: així sabem que estava repetit.",
+        "x": 140,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "p4invformalta01",
+        "type": "ui-form",
+        "z": "p4invtab0000001",
+        "name": "",
+        "group": "p4invgrup000002",
+        "label": "Donar d'alta",
+        "order": 1,
+        "width": 6,
+        "height": 1,
+        "options": [
+            {
+                "label": "device_id (p. ex. node02)",
+                "key": "device_id",
+                "type": "text",
+                "required": false,
+                "rows": null
+            },
+            {
+                "label": "Ubicació",
+                "key": "ubicacio",
+                "type": "text",
+                "required": false,
+                "rows": null
+            }
+        ],
+        "formValue": {
+            "device_id": "",
+            "ubicacio": ""
+        },
+        "payload": "",
+        "submit": "Dona d'alta",
+        "cancel": "Neteja",
+        "resetOnSubmit": true,
+        "topic": "topic",
+        "topicType": "msg",
+        "splitLayout": "",
+        "className": "",
+        "passthru": false,
+        "dropdownOptions": [],
+        "x": 150,
+        "y": 280,
+        "wires": [
+            [
+                "p4invfnvalalta1"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnvalalta1",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Valida l'alta",
+        "func": "// El formulari envia { device_id: \"...\", ubicacio: \"...\" }\nconst id = String(msg.payload.device_id || \"\").trim();\nconst ubicacio = String(msg.payload.ubicacio || \"\").trim();\n\n// Sortida 1: avís a l'usuari. Sortida 2: cap a la base de dades.\nif (id === \"\") {\n    return [{ payload: \"No s'ha fet l'alta: el device_id és buit\" }, null];\n}\nif (ubicacio === \"\") {\n    return [{ payload: \"No s'ha fet l'alta: la ubicació és buida\" }, null];\n}\n\n// Els valors van a part ($1 i $2), mai enganxats dins el text de la consulta\nreturn [null, { params: [id, ubicacio] }];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 280,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ],
+            [
+                "p4invpginsert01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invpginsert01",
+        "type": "postgresql",
+        "z": "p4invtab0000001",
+        "name": "INSERT",
+        "query": "INSERT INTO dispositius (device_id, ubicacio)\nVALUES ($1, $2)\nON CONFLICT (device_id) DO NOTHING\nRETURNING device_id;",
+        "postgreSQLConfig": "p4invpgcfg00001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 580,
+        "y": 300,
+        "wires": [
+            [
+                "p4invfnresalta1"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnresalta1",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Resultat de l'alta",
+        "func": "// Si no torna cap fila, és que aquest device_id ja existia\nif (msg.payload.length === 0) {\n    return [{ payload: \"No s'ha fet l'alta: \" + msg.params[0] + \" ja existeix\" }, null];\n}\n// Si ha anat bé: avís i tornar a llegir la llista\nreturn [{ payload: \"Alta feta: \" + msg.params[0] + \" (\" + msg.params[1] + \")\" }, {}];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 810,
+        "y": 300,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ],
+            [
+                "p4invfnllista01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invcomment003",
+        "type": "comment",
+        "z": "p4invtab0000001",
+        "name": "3. Canviar la ubicació",
+        "info": "UPDATE amb paràmetres. Si no torna cap fila, és que aquest device_id no existeix.",
+        "x": 150,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "p4invformcanvi1",
+        "type": "ui-form",
+        "z": "p4invtab0000001",
+        "name": "",
+        "group": "p4invgrup000002",
+        "label": "Canviar la ubicació",
+        "order": 2,
+        "width": 6,
+        "height": 1,
+        "options": [
+            {
+                "label": "device_id",
+                "key": "device_id",
+                "type": "text",
+                "required": false,
+                "rows": null
+            },
+            {
+                "label": "Ubicació nova",
+                "key": "ubicacio",
+                "type": "text",
+                "required": false,
+                "rows": null
+            }
+        ],
+        "formValue": {
+            "device_id": "",
+            "ubicacio": ""
+        },
+        "payload": "",
+        "submit": "Canvia",
+        "cancel": "Neteja",
+        "resetOnSubmit": true,
+        "topic": "topic",
+        "topicType": "msg",
+        "splitLayout": "",
+        "className": "",
+        "passthru": false,
+        "dropdownOptions": [],
+        "x": 160,
+        "y": 440,
+        "wires": [
+            [
+                "p4invfnvalcanv1"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnvalcanv1",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Valida el canvi",
+        "func": "const id = String(msg.payload.device_id || \"\").trim();\nconst ubicacio = String(msg.payload.ubicacio || \"\").trim();\n\nif (id === \"\") {\n    return [{ payload: \"No s'ha canviat: el device_id és buit\" }, null];\n}\nif (ubicacio === \"\") {\n    return [{ payload: \"No s'ha canviat: la ubicació és buida\" }, null];\n}\n\nreturn [null, { params: [id, ubicacio] }];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 440,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ],
+            [
+                "p4invpgupdate01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invpgupdate01",
+        "type": "postgresql",
+        "z": "p4invtab0000001",
+        "name": "UPDATE",
+        "query": "UPDATE dispositius\nSET ubicacio = $2\nWHERE device_id = $1\nRETURNING device_id;",
+        "postgreSQLConfig": "p4invpgcfg00001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 580,
+        "y": 460,
+        "wires": [
+            [
+                "p4invfnrescanv1"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnrescanv1",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Resultat del canvi",
+        "func": "if (msg.payload.length === 0) {\n    return [{ payload: \"No s'ha canviat: \" + msg.params[0] + \" no existeix\" }, null];\n}\nreturn [{ payload: \"Ubicació de \" + msg.params[0] + \" canviada a \" + msg.params[1] }, {}];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 810,
+        "y": 460,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ],
+            [
+                "p4invfnllista01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invcomment004",
+        "type": "comment",
+        "z": "p4invtab0000001",
+        "name": "4. Donar de baixa",
+        "info": "DELETE amb paràmetre. Si no torna cap fila, és que aquest device_id no existeix.",
+        "x": 140,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "p4invformbaixa1",
+        "type": "ui-form",
+        "z": "p4invtab0000001",
+        "name": "",
+        "group": "p4invgrup000002",
+        "label": "Donar de baixa",
+        "order": 3,
+        "width": 6,
+        "height": 1,
+        "options": [
+            {
+                "label": "device_id",
+                "key": "device_id",
+                "type": "text",
+                "required": false,
+                "rows": null
+            }
+        ],
+        "formValue": {
+            "device_id": ""
+        },
+        "payload": "",
+        "submit": "Dona de baixa",
+        "cancel": "Neteja",
+        "resetOnSubmit": true,
+        "topic": "topic",
+        "topicType": "msg",
+        "splitLayout": "",
+        "className": "",
+        "passthru": false,
+        "dropdownOptions": [],
+        "x": 150,
+        "y": 600,
+        "wires": [
+            [
+                "p4invfnvalbaix1"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnvalbaix1",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Valida la baixa",
+        "func": "const id = String(msg.payload.device_id || \"\").trim();\n\nif (id === \"\") {\n    return [{ payload: \"No s'ha donat de baixa: el device_id és buit\" }, null];\n}\n\nreturn [null, { params: [id] }];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 370,
+        "y": 600,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ],
+            [
+                "p4invpgdelete01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invpgdelete01",
+        "type": "postgresql",
+        "z": "p4invtab0000001",
+        "name": "DELETE",
+        "query": "DELETE FROM dispositius\nWHERE device_id = $1\nRETURNING device_id;",
+        "postgreSQLConfig": "p4invpgcfg00001",
+        "split": false,
+        "rowsPerMsg": 1,
+        "outputs": 1,
+        "x": 580,
+        "y": 620,
+        "wires": [
+            [
+                "p4invfnresbaix1"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnresbaix1",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Resultat de la baixa",
+        "func": "if (msg.payload.length === 0) {\n    return [{ payload: \"No s'ha donat de baixa: \" + msg.params[0] + \" no existeix\" }, null];\n}\nreturn [{ payload: \"Baixa feta: \" + msg.params[0] }, {}];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 810,
+        "y": 620,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ],
+            [
+                "p4invfnllista01"
+            ]
+        ]
+    },
+    {
+        "id": "p4invcomment005",
+        "type": "comment",
+        "z": "p4invtab0000001",
+        "name": "5. Errors de la base de dades",
+        "info": "Si PostgreSQL falla (no hi ha connexió, permís denegat...), l'error també surt a la pantalla.",
+        "x": 160,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "p4invcatch00001",
+        "type": "catch",
+        "z": "p4invtab0000001",
+        "name": "Errors de PostgreSQL",
+        "scope": [
+            "p4invpgselect01",
+            "p4invpginsert01",
+            "p4invpgupdate01",
+            "p4invpgdelete01"
+        ],
+        "uncaught": false,
+        "x": 160,
+        "y": 760,
+        "wires": [
+            [
+                "p4invfnerror001"
+            ]
+        ]
+    },
+    {
+        "id": "p4invfnerror001",
+        "type": "function",
+        "z": "p4invtab0000001",
+        "name": "Text de l'error",
+        "func": "return { payload: \"Error de la base de dades: \" + msg.error.message };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 760,
+        "wires": [
+            [
+                "p4invnotif00001"
+            ]
+        ]
+    },
+    {
+        "id": "p4simcomment001",
+        "type": "comment",
+        "z": "p4simtab0000001",
+        "name": "Nodes simulats node02-node05",
+        "info": "Cada 5 s (com el node real) es generen temperatura i humitat de 4 nodes i es publiquen al Mosquitto.\nLa ingesta, les alarmes i Grafana no els poden distingir del node01.\nEl node04 (Sala de màquines) passa de 30 °C de tant en tant.",
+        "x": 170,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "p4siminject0001",
+        "type": "inject",
+        "z": "p4simtab0000001",
+        "name": "Cada 5 s",
+        "props": [],
+        "repeat": "5",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "2",
+        "topic": "",
+        "x": 120,
+        "y": 100,
+        "wires": [
+            [
+                "p4simfunction01"
+            ]
+        ]
+    },
+    {
+        "id": "p4simfunction01",
+        "type": "function",
+        "z": "p4simtab0000001",
+        "name": "Genera les dades dels 4 nodes",
+        "func": "// Quatre nodes simulats que publiquen igual que el node01 real:\n//   tema:     uvic/se2627/pauvila/<id>/telemetria/<magnitud>\n//   missatge: {\"valor\":23.4,\"unitat\":\"C\",\"ts\":1793014800}\nconst ara = Date.now();\nconst ts = Math.floor(ara / 1000);   // hora en segons, com el node real\n\n// Valors de base de cada node (cadascun és en un lloc diferent)\nconst nodes = [\n    { id: \"node02\", temp: 18, hum: 55 },   // Magatzem\n    { id: \"node03\", temp: 22, hum: 45 },   // Oficina\n    { id: \"node04\", temp: 27, hum: 30 },   // Sala de màquines\n    { id: \"node05\", temp: 16, hum: 70 }    // Cambra freda\n];\n\n// Un número aleatori entre -mig i +mig, perquè els valors no siguin sempre iguals\nfunction soroll(mig) {\n    return (Math.random() * 2 - 1) * mig;\n}\n\nconst missatges = [];\nfor (const n of nodes) {\n    let temp = n.temp + soroll(0.5);\n    // node04: la temperatura puja i baixa 4 °C en cicles de 20 minuts.\n    // Al punt més alt arriba a uns 31 °C i passa el llindar de 30 °C uns minuts.\n    if (n.id === \"node04\") {\n        temp = temp + 4 * Math.sin(2 * Math.PI * ara / (20 * 60 * 1000));\n    }\n    const hum = n.hum + soroll(1);\n\n    missatges.push({\n        topic: \"uvic/se2627/pauvila/\" + n.id + \"/telemetria/temp\",\n        payload: JSON.stringify({ valor: Math.round(temp * 10) / 10, unitat: \"C\", ts: ts })\n    });\n    missatges.push({\n        topic: \"uvic/se2627/pauvila/\" + n.id + \"/telemetria/hum\",\n        payload: JSON.stringify({ valor: Math.round(hum * 10) / 10, unitat: \"%\", ts: ts })\n    });\n}\n\n// Una llista dins d'una llista: Node-RED envia els 8 missatges, un darrere l'altre\nreturn [missatges];",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 340,
+        "y": 100,
+        "wires": [
+            [
+                "p4simmqttout001"
+            ]
+        ]
+    },
+    {
+        "id": "p4simmqttout001",
+        "type": "mqtt out",
+        "z": "p4simtab0000001",
+        "name": "Publica al broker",
+        "topic": "",
+        "qos": "0",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "p3broker0000001",
+        "x": 580,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "a2b1dd315cb1dffa",
+        "type": "mqtt in",
+        "z": "f2bf891951e2e2fe",
+        "name": "Temperatures (tots els nodes)",
+        "topic": "uvic/se2627/pauvila/+/telemetria/temp",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "p3broker0000001",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 200,
+        "y": 160,
+        "wires": [
+            [
+                "5935ee2427cff3b1"
+            ]
+        ]
+    },
+    {
+        "id": "5935ee2427cff3b1",
+        "type": "function",
+        "z": "f2bf891951e2e2fe",
+        "name": "Histeresi de temperatura",
+        "func": "// Llindars de l'alarma de temperatura (°C)\nconst ENTRA = 26;   // entra en alarma quan passa de 26 °C\nconst SURT = 25;    // no en surt fins que baixa de 25 °C\n\n// El tema és: uvic/se2627/pauvila/<device_id>/telemetria/temp\nconst device = msg.topic.split(\"/\")[3];\nconst valor = msg.payload.valor;\n\n// Si no és un número, no fem res\nif (typeof valor !== \"number\") {\n    return null;\n}\n\n// Estat anterior d'aquest aparell (si encara no en té, és \"normal\")\nconst actiu = context.get(device) || false;\n\n// Decidim el nou estat\nlet nouEstat = actiu;\nif (!actiu && valor > ENTRA) {\n    nouEstat = true;     // entra en alarma\n}\nif (actiu && valor < SURT) {\n    nouEstat = false;    // surt de l'alarma\n}\n\n// Si l'estat no ha canviat, no escrivim res\nif (nouEstat === actiu) {\n    return null;\n}\n\n// Ha canviat: el recordem i preparem el punt per a InfluxDB\ncontext.set(device, nouEstat);\nmsg.payload = [\n    { actiu: nouEstat, valor: valor },\n    { device_id: device, magnitud: \"temp\" }\n];\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 510,
+        "y": 160,
+        "wires": [
+            [
+                "3b6e4215aa838f95",
+                "b84eefb2e0b531fc"
+            ]
+        ]
+    },
+    {
+        "id": "3b6e4215aa838f95",
+        "type": "influxdb out",
+        "z": "f2bf891951e2e2fe",
+        "influxdb": "939312a7be3def60",
+        "name": "Escriu l'alarma",
+        "measurement": "alarmes",
+        "precision": "",
+        "retentionPolicy": "freda",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "organisation",
+        "bucket": "bucket",
+        "x": 780,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "b84eefb2e0b531fc",
+        "type": "debug",
+        "z": "f2bf891951e2e2fe",
+        "name": "debug 4",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 760,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "p3uibase000001",
+        "type": "ui-base",
+        "name": "Dashboard P3",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "default",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "p3broker0000001",
+        "type": "mqtt-broker",
+        "name": "Mosquitto (Raspberry)",
+        "broker": "localhost",
+        "port": "1883",
+        "clientid": "nodered-pauvila",
+        "autoConnect": true,
+        "usetls": false,
+        "verifyservercert": false,
+        "compatmode": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": 0
+    },
+    {
+        "id": "p4invpgcfg00001",
+        "type": "postgreSQLConfig",
+        "name": "Inventari (PostgreSQL)",
+        "host": "127.0.0.1",
+        "hostFieldType": "str",
+        "port": 5432,
+        "portFieldType": "num",
+        "database": "inventari",
+        "databaseFieldType": "str",
+        "ssl": "false",
+        "sslFieldType": "bool",
+        "applicationName": "",
+        "applicationNameType": "str",
+        "max": 10,
+        "maxFieldType": "num",
+        "idle": 1000,
+        "idleFieldType": "num",
+        "connectionTimeout": 10000,
+        "connectionTimeoutFieldType": "num",
+        "userFieldType": "cred",
+        "userEnv": "",
+        "passwordFieldType": "cred",
+        "passwordEnv": ""
+    },
+    {
+        "id": "p4invgrup000002",
+        "type": "ui-group",
+        "name": "Gestió",
+        "page": "p4invpage000001",
+        "width": "6",
+        "height": "1",
+        "order": 2,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "tab": ""
+    },
+    {
+        "id": "939312a7be3def60",
+        "type": "influxdb",
+        "hostname": "127.0.0.1",
+        "port": 8086,
+        "protocol": "http",
+        "database": "iot",
+        "name": "InfluxDB local",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "1.x",
+        "url": "http://localhost:8086",
+        "timeout": 10,
+        "rejectUnauthorized": true
+    },
+    {
+        "id": "p4invpage000001",
+        "type": "ui-page",
+        "name": "Inventari",
+        "ui": "p3uibase000001",
+        "path": "/inventari",
+        "icon": "format-list-bulleted",
+        "layout": "grid",
+        "theme": "p3uitheme00001",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": 0,
+                "cols": 3
+            },
+            {
+                "name": "Tablet",
+                "px": 576,
+                "cols": 6
+            },
+            {
+                "name": "Small Desktop",
+                "px": 768,
+                "cols": 9
+            },
+            {
+                "name": "Desktop",
+                "px": 1024,
+                "cols": 12
+            }
+        ],
+        "tabs": [],
+        "order": 2,
+        "className": "",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "p4invgrup000001",
+        "type": "ui-group",
+        "name": "Dispositius",
+        "page": "p4invpage000001",
+        "width": "6",
+        "height": "1",
+        "order": 1,
+        "showTitle": true,
+        "className": "",
+        "visible": true,
+        "disabled": false,
+        "groupType": "default",
+        "tab": ""
+    },
+    {
+        "id": "p3uitheme00001",
+        "type": "ui-theme",
+        "name": "Tema",
+        "colors": {
+            "surface": "#fcfcfd",
+            "primary": "#0d74ce",
+            "bgPage": "#f9f9fb",
+            "groupBg": "#ffffff",
+            "groupOutline": "#d9d9e0"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "12px",
+            "groupGap": "12px",
+            "groupBorderRadius": "4px",
+            "widgetGap": "12px"
+        }
+    }
+]
