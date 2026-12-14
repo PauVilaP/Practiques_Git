@@ -1,0 +1,1249 @@
+[
+  {
+    "id": "f77cf25ea1f34c5c",
+    "type": "tab",
+    "label": "P5 · Telegram",
+    "disabled": false,
+    "info": "",
+    "env": []
+  },
+  {
+    "id": "7969e35616a54119",
+    "type": "telegram receiver",
+    "z": "f77cf25ea1f34c5c",
+    "name": "",
+    "bot": "019ff8b421408495",
+    "saveDataDir": "",
+    "filterCommands": false,
+    "hasinput": false,
+    "inputs": 0,
+    "handleallupdates": false,
+    "handleprocessupdates": false,
+    "x": 110,
+    "y": 180,
+    "wires": [
+      [
+        "ac6165f542d1c5b1"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "c3dcf3b8967c53ef",
+    "type": "debug",
+    "z": "f77cf25ea1f34c5c",
+    "name": "debug 5",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 420,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "ac6165f542d1c5b1",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Interpreta l'ordre",
+    "func": "// NOU PRÀCTICA 5\n// Llegeix el que li escrius al bot i decideix què fer.\n//   Sortida 1: ordre MQTT cap a l'AtomS3 (amb el mateix format que a la P3)\n//   Sortida 2: resposta de text cap a Telegram\n//   Sortida 3: /estat -> va a buscar les ubicacions a PostgreSQL\nconst BASE = \"uvic/se2627/pauvila/node01\";\n\n// Apunta l'id de cada ordre que surt del bot, perquè \"Explica l'acusament\" només\n// t'expliqui les respostes a ordres teves (i no la configuració retinguda que l'AtomS3\n// torna a confirmar cada cop que es connecta). Les de fa més d'1 hora s'esborren.\nfunction apunta(id) {\n    const ordres = flow.get(\"ordresBot\") || {};\n    for (const k in ordres) if (Date.now() - ordres[k] > 3600 * 1000) delete ordres[k];\n    ordres[id] = Date.now();\n    flow.set(\"ordresBot\", ordres);\n}\n\n// \"/Periode 10\" -> \"/periode 10\" -> [\"/periode\", \"10\"]\nconst text = String(msg.payload.content || \"\").trim().toLowerCase();\nconst parts = text.split(\" \");\nconst ordre = parts[0];\n\n// Resposta per a Telegram (el text s'omple a sota)\nconst resposta = { payload: { chatId: msg.payload.chatId, type: \"message\", content: \"\" } };\n\n// /atura i /repren: igual que el botó de la P3 -> {\"id\":\"o...\",\"valor\":\"atura\"}\nif (ordre === \"/atura\" || ordre === \"/repren\") {\n    const valor = ordre.substring(1);              // treu la \"/\" -> \"atura\"\n    const mqtt = {\n        topic: BASE + \"/cmd/transmissio\",\n        payload: { id: \"o\" + Date.now(), valor: valor },\n        qos: 1,\n        retain: false      // una ordre vella no s'ha de tornar a executar\n    };\n    resposta.payload.content = \"Ordre enviada a node01: \" + valor;\n    apunta(mqtt.payload.id);\n    return [mqtt, resposta, null];\n}\n\n// /periode N: igual que el lliscant de la P3 -> {\"id\":\"c...\",\"parametre\":\"periode\",\"valor\":N}\n// No comprovem el rang aquí: ho fa l'AtomS3 i ens ho dirà a l'acusament\nif (ordre === \"/periode\" && parts.length > 1) {\n    const mqtt = {\n        topic: BASE + \"/config/periode\",\n        payload: { id: \"c\" + Date.now(), parametre: \"periode\", valor: Number(parts[1]) },\n        qos: 1,\n        retain: true       // com a la P3: el node el recupera quan es reinicia\n    };\n    resposta.payload.content = \"Demano a node01 que enviï cada \" + parts[1] + \" s\";\n    apunta(mqtt.payload.id);\n    return [mqtt, resposta, null];\n}\n\n// /ota X.Y: demana a node01 que s'actualitzi a la versió X.Y (exercici 2).\n// El .bin ha de ser al Raspberry: /home/pau/ota/p5_node_X.Y.bin\nif (ordre === \"/ota\" && /^[0-9]+(\\.[0-9]+)*$/.test(parts[1] || \"\")) {\n    const versio = parts[1];\n    const mqtt = {\n        topic: BASE + \"/cmd/ota\",\n        payload: { id: \"u\" + Date.now(), versio: versio, fitxer: \"p5_node_\" + versio + \".bin\" },\n        qos: 1,\n        retain: false      // una actualització vella no s'ha de tornar a fer\n    };\n    resposta.payload.content = \"Demano a node01 que passi de la v\" + (flow.get(\"versio\") || \"?\") + \" a la v\" + versio;\n    apunta(mqtt.payload.id);\n    return [mqtt, resposta, null];\n}\n\n// /silencia N: durant N minuts no arriben avisos automàtics (alarmes, desconnexions i silencis)\nif (ordre === \"/silencia\") {\n    const minuts = parts.length > 1 ? Number(parts[1]) : 30;\n    if (Number.isFinite(minuts) && minuts >= 0) {\n        flow.set(\"silenciFins\", Date.now() + minuts * 60 * 1000);\n        resposta.payload.content = minuts > 0 ? \"🔕 Avisos automàtics silenciats \" + minuts + \" min\" : \"🔔 Avisos automàtics activats\";\n        return [null, resposta, null];\n    }\n}\n\n// /estat: primer cal saber on és cada aparell (inventari de la P4).\n// El chatId el guardem fora del payload, perquè el node de PostgreSQL\n// posa les files de la taula a msg.payload i esborraria el que hi hagués.\nif (ordre === \"/estat\") {\n    return [null, null, { chatId: msg.payload.chatId }];\n}\n\n// Qualsevol altra cosa: la llista d'ordres\nresposta.payload.content =\n    \"Ordres:\\n\" +\n    \"/estat - com està cada aparell\\n\" +\n    \"/atura - node01 deixa d'enviar dades\\n\" +\n    \"/repren - node01 torna a enviar\\n\" +\n    \"/periode N - envia cada N segons (1-60)\\n\" +\n    \"/silencia N - N minuts sense avisos automàtics (0 = tornar-los a activar)\\n\" +\n    \"/ota X.Y - actualitza el firmware de node01 a la versió X.Y\";\nreturn [null, resposta, null];",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 180,
+    "wires": [
+      [
+        "b35a603a9a8592ef"
+      ],
+      [
+        "c0f1d4675cad86c7",
+        "c3dcf3b8967c53ef"
+      ],
+      [
+        "a1218547d882f8ce"
+      ]
+    ]
+  },
+  {
+    "id": "c0f1d4675cad86c7",
+    "type": "telegram sender",
+    "z": "f77cf25ea1f34c5c",
+    "name": "",
+    "bot": "019ff8b421408495",
+    "haserroroutput": false,
+    "outputs": 1,
+    "x": 750,
+    "y": 280,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "b35a603a9a8592ef",
+    "type": "mqtt out",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Ordres cap a node01",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p3broker0000001",
+    "x": 760,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "8c628b2c8fb8cb4e",
+    "type": "mqtt in",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Acusaments de node01",
+    "topic": "uvic/se2627/pauvila/node01/ack/+",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 120,
+    "y": 340,
+    "wires": [
+      [
+        "69841612a475dc30"
+      ]
+    ]
+  },
+  {
+    "id": "69841612a475dc30",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Explica l'acusament",
+    "func": "// NOU PRÀCTICA 5\n// L'AtomS3 contesta cada ordre a .../ack/<nom> amb {\"id\":\"...\",\"ok\":true|false,\"valor\":...}\n// Ho traduïm a un missatge de Telegram perquè sàpigues què ha fet de veritat.\nconst CHAT_ID = 8956143497;                 // el teu xat (pas 5)\nconst nom = msg.topic.split(\"/\").pop();     // \".../ack/periode\" -> \"periode\"\nconst ack = msg.payload;\n\n// Només expliquem les respostes a ordres enviades des del bot (les apunta \"Interpreta l'ordre\").\n// Quan l'AtomS3 es (re)connecta torna a rebre la configuració retinguda i la torna a confirmar:\n// això no cal enviar-ho a Telegram.\nconst ordresBot = flow.get(\"ordresBot\") || {};\nif (!ordresBot[ack.id]) return null;\n\n// El valor pot ser un número (periode), un text (transmissio, ota) o un objecte (llindars)\nlet valor = ack.valor;\nif (valor === \"running\") valor = \"transmetent\";\nif (valor === \"paused\")  valor = \"aturat\";\nif (typeof valor === \"object\") valor = JSON.stringify(valor);\n\nlet text;\nif (nom === \"ota\") {\n    // Actualització del firmware (exercici 2): l'AtomS3 explica en quin punt està\n    text = ack.ok ? \"🛠 OTA: \" + valor : \"❌ OTA no feta (\" + ack.error + \"). Continua amb la v\" + valor;\n} else if (ack.ok) {\n    text = \"✅ node01 ha aplicat \" + nom + \": \" + valor;\n} else {\n    text = \"❌ node01 NO ha aplicat \" + nom + \" (\" + ack.error + \"). Es queda amb: \" + valor;\n}\n\nmsg.payload = { chatId: CHAT_ID, type: \"message\", content: text };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 450,
+    "y": 320,
+    "wires": [
+      [
+        "c0f1d4675cad86c7"
+      ]
+    ]
+  },
+  {
+    "id": "5a542a1a82d44905",
+    "type": "mqtt in",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Telemetria (tots els nodes)",
+    "topic": "uvic/se2627/pauvila/+/telemetria/+",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 440,
+    "wires": [
+      [
+        "7c4383d2ffd1a9da"
+      ]
+    ]
+  },
+  {
+    "id": "09ade1784dc746e8",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Desa l'estat de node01",
+    "func": "// NOU PRÀCTICA 5\n// node01/status              -> \"online\" / \"offline\" (Last Will de la P3)\n// node01/status/transmissio  -> \"running\" / \"paused\"\n// node01/status/versio       -> \"1.0\", \"1.1\"... (versió del firmware, exercici 2)\n// Ho apunta a la memòria del flux i, si la connexió o la versió CANVIEN, t'avisa.\n// (La transmissió no cal: ja l'explica l'acusament quan fas /atura o /repren.)\nconst CHAT_ID = 8956143497;\nlet clau = \"connexio\";\nif (msg.topic.endsWith(\"/transmissio\")) clau = \"transmissio\";\nif (msg.topic.endsWith(\"/versio\")) clau = \"versio\";\n\nconst abans = flow.get(clau);\nflow.set(clau, msg.payload);\n\n// Just després d'instanciar, \"abans\" és buit: és el valor retingut, no un canvi\nif (abans === undefined || abans === msg.payload) return null;\n\nlet text = null;\nconst silenciat = Date.now() < (flow.get(\"silenciFins\") || 0);\nif (clau === \"connexio\" && !silenciat) {\n    if (msg.payload === \"offline\") text = \"🔌 node01 s'ha desconnectat del broker (Last Will)\";\n    if (msg.payload === \"online\")  text = \"✅ node01 s'ha tornat a connectar\";\n}\nif (clau === \"versio\") text = \"🆕 node01 ara porta el firmware v\" + msg.payload + \" (abans v\" + abans + \")\";\nif (!text) return null;\n\nmsg.payload = { chatId: CHAT_ID, type: \"message\", content: text };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 460,
+    "y": 520,
+    "wires": [
+      [
+        "0f31bd5cae0eaf73"
+      ]
+    ]
+  },
+  {
+    "id": "7c4383d2ffd1a9da",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Desa l'últim valor",
+    "func": "// NOU PRÀCTICA 5\n// Apunta a la memòria del flux l'últim valor de cada aparell i magnitud,\n// perquè /estat pugui contestar al moment.\n// Tema: uvic/se2627/pauvila/<aparell>/telemetria/<magnitud>\n// (no es pot dir \"node\": dins d'una function, \"node\" és el mateix node)\nconst parts = msg.topic.split(\"/\");\nconst aparell = parts[3];       // \"node01\", \"node02\"...\nconst magnitud = parts[5];      // \"temp\" o \"hum\"\n\nconst darrers = flow.get(\"darrers\") || {};\nif (!darrers[aparell]) darrers[aparell] = {};\ndarrers[aparell][magnitud] = { valor: msg.payload.valor, hora: Date.now() };\nflow.set(\"darrers\", darrers);\nreturn null;   // només apunta, no envia res",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 460,
+    "y": 440,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "9792fe57520b2191",
+    "type": "mqtt in",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Estat de node01",
+    "topic": "uvic/se2627/pauvila/node01/status/#",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 100,
+    "y": 520,
+    "wires": [
+      [
+        "09ade1784dc746e8"
+      ]
+    ]
+  },
+  {
+    "id": "2010d8c196fe9e7a",
+    "type": "inject",
+    "z": "f77cf25ea1f34c5c",
+    "name": "En arrencar i cada 5 min",
+    "props": [],
+    "repeat": "300",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "2",
+    "topic": "",
+    "x": 150,
+    "y": 620,
+    "wires": [
+      [
+        "a1218547d882f8ce"
+      ]
+    ]
+  },
+  {
+    "id": "a1218547d882f8ce",
+    "type": "postgresql",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Ubicacions (inventari P4)",
+    "query": "SELECT device_id, ubicacio FROM dispositius ORDER BY device_id;",
+    "postgreSQLConfig": "p4invpgcfg00001",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 460,
+    "y": 620,
+    "wires": [
+      [
+        "6920437342465932"
+      ]
+    ]
+  },
+  {
+    "id": "6920437342465932",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Munta l'estat",
+    "func": "// NOU PRÀCTICA 5\n// Hi arriben les files de l'inventari de la P4 (msg.payload) per dos camins:\n//   - en arrencar i cada 5 min: només s'apunten les ubicacions (les fan servir els avisos)\n//   - quan escrius /estat (porta msg.chatId): a més, es munta la resposta\nconst ubicacions = {};\nfor (const fila of msg.payload) ubicacions[fila.device_id] = fila.ubicacio;\nflow.set(\"ubicacions\", ubicacions);\nif (!msg.chatId) return null;      // no ve de /estat: només calia apuntar-les\n\n// Resposta de /estat: ubicació + últim valor de cada aparell (\"Desa l'últim valor\")\n// + com està node01 (\"Desa l'estat de node01\")\nconst darrers = flow.get(\"darrers\") || {};\nconst connexio = { online: \"connectat\", offline: \"DESCONNECTAT\" }[flow.get(\"connexio\")] || \"?\";\nconst transmissio = { running: \"transmetent\", paused: \"aturat\" }[flow.get(\"transmissio\")] || \"?\";\nconst ara = Date.now();\n\nlet text = \"📋 Estat del laboratori\\n\";\ntext += \"node01: \" + connexio + \", \" + transmissio + \", firmware v\" + (flow.get(\"versio\") || \"?\") + \"\\n\";\n\nfor (const fila of msg.payload) {               // una fila per aparell de l'inventari\n    const d = darrers[fila.device_id] || {};\n    text += \"\\n\" + fila.ubicacio + \" (\" + fila.device_id + \"): \";\n    if (!d.temp) {\n        text += \"sense dades\";\n        continue;\n    }\n    text += d.temp.valor + \" °C\";\n    if (d.hum) text += \", \" + d.hum.valor + \" %\";\n    // Si fa més de 30 s que no envia, segurament li passa alguna cosa\n    const segons = Math.round((ara - d.temp.hora) / 1000);\n    if (segons > 30) text += \"  ⚠️ fa \" + segons + \" s que no envia\";\n}\n\nmsg.payload = { chatId: msg.chatId, type: \"message\", content: text };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 720,
+    "y": 620,
+    "wires": [
+      [
+        "c0f1d4675cad86c7"
+      ]
+    ]
+  },
+  {
+    "id": "e60e635bd7c2c3a2",
+    "type": "link in",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Alarmes de la P4",
+    "links": [
+      "965f15d2cff4f9de"
+    ],
+    "x": 140,
+    "y": 700,
+    "wires": [
+      [
+        "9cec518aee199249"
+      ]
+    ]
+  },
+  {
+    "id": "9cec518aee199249",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Avís d'alarma",
+    "func": "// NOU PRÀCTICA 5\n// Arriba de la function \"Histeresi de temperatura\" de la pestanya P4 · Alarmes\n// (el motor de regles de Node-RED: entra en alarma a 26 °C i en surt a 25 °C).\n// Només hi arriba quan l'estat CANVIA, mai a cada mostra.\n// Format (el que s'escriu a l'InfluxDB de la P4): [ {actiu, valor}, {device_id, magnitud} ]\nconst CHAT_ID = 8956143497;\nif (Date.now() < (flow.get(\"silenciFins\") || 0)) return null;   // silenciat amb /silencia\n\nconst camps = msg.payload[0];\nconst tags = msg.payload[1];\nconst ubicacions = flow.get(\"ubicacions\") || {};\nconst nom = (ubicacions[tags.device_id] || tags.device_id) + \" (\" + tags.device_id + \")\";\n\nlet text;\nif (camps.actiu) text = \"🔥 ALARMA a \" + nom + \": \" + camps.valor + \" °C (passa de 26 °C)\";\nelse             text = \"✅ Fi de l'alarma a \" + nom + \": ha baixat a \" + camps.valor + \" °C\";\n\nreturn { payload: { chatId: CHAT_ID, type: \"message\", content: text } };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 460,
+    "y": 700,
+    "wires": [
+      [
+        "0f31bd5cae0eaf73"
+      ]
+    ]
+  },
+  {
+    "id": "c8107797fb8bbadd",
+    "type": "inject",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Cada 20 s",
+    "props": [],
+    "repeat": "20",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "30",
+    "topic": "",
+    "x": 140,
+    "y": 760,
+    "wires": [
+      [
+        "3cb4212d9acd3ba5"
+      ]
+    ]
+  },
+  {
+    "id": "3cb4212d9acd3ba5",
+    "type": "function",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Vigila el silenci",
+    "func": "// NOU PRÀCTICA 5\n// Un aparell que s'espatlla no envia cap missatge per dir-ho: el que hi ha és SILENCI.\n// Cada 20 s mirem quant fa que cada aparell no envia res (ho apunta \"Desa l'últim valor\").\n// Si passa d'1 minut, avisem una sola vegada; quan torna a enviar, avisem que ja ha tornat.\nconst CHAT_ID = 8956143497;\nconst LIMIT = 60 * 1000;                           // 1 minut\nconst darrers = flow.get(\"darrers\") || {};\nconst ubicacions = flow.get(\"ubicacions\") || {};\nconst callats = flow.get(\"callats\") || {};         // aparells dels quals ja hem avisat\nconst avisos = [];\n\nfor (const aparell in darrers) {\n    const d = darrers[aparell].temp || darrers[aparell].hum;\n    if (!d) continue;\n    const fa = Date.now() - d.hora;\n    const nom = (ubicacions[aparell] || aparell) + \" (\" + aparell + \")\";\n    // node01 aturat amb /atura: no envia perquè li ho hem demanat nosaltres\n    const aturat = aparell === \"node01\" && flow.get(\"transmissio\") === \"paused\";\n\n    if (fa > LIMIT && !aturat && !callats[aparell]) {\n        callats[aparell] = true;\n        avisos.push(\"⚠️ \" + nom + \" fa \" + Math.round(fa / 1000) + \" s que no envia dades\");\n    } else if (fa <= LIMIT && callats[aparell]) {\n        delete callats[aparell];\n        avisos.push(\"✅ \" + nom + \" torna a enviar dades\");\n    }\n}\nflow.set(\"callats\", callats);\n\nif (Date.now() < (flow.get(\"silenciFins\") || 0)) return null;   // silenciat amb /silencia\n// Una sola sortida i potser diversos missatges: [[msg1, msg2, ...]]\nreturn [avisos.map(t => ({ payload: { chatId: CHAT_ID, type: \"message\", content: t } }))];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 460,
+    "y": 760,
+    "wires": [
+      [
+        "0f31bd5cae0eaf73"
+      ]
+    ]
+  },
+  {
+    "id": "0f31bd5cae0eaf73",
+    "type": "telegram sender",
+    "z": "f77cf25ea1f34c5c",
+    "name": "Avisos automàtics",
+    "bot": "019ff8b421408495",
+    "haserroroutput": false,
+    "outputs": 1,
+    "x": 780,
+    "y": 720,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "a80647086ee7e673",
+    "type": "tab",
+    "label": "P5 · Servidor OTA",
+    "disabled": false,
+    "info": "Serveix el firmware (.bin) de /home/pau/ota a l'AtomS3 per a l'actualitzacio OTA (exercici 2 de la P5)"
+  },
+  {
+    "id": "a2ce95094c2f3717",
+    "type": "http in",
+    "z": "a80647086ee7e673",
+    "name": "GET /ota/:fitxer",
+    "url": "/ota/:fitxer",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 150,
+    "y": 120,
+    "wires": [
+      [
+        "f0f1fa224e745df1"
+      ]
+    ]
+  },
+  {
+    "id": "f0f1fa224e745df1",
+    "type": "function",
+    "z": "a80647086ee7e673",
+    "name": "Comprova el fitxer",
+    "func": "// NOU PRÀCTICA 5\n// Servidor OTA (exercici 2): l'AtomS3 demana GET /ota/<fitxer> i li donem el .bin\n// que hi ha a /home/pau/ota/. Només s'accepten noms simples acabats en .bin,\n// perquè ningú pugui demanar altres fitxers del Raspberry (per exemple \"../.ssh/...\").\nconst fitxer = msg.req.params.fitxer;\nif (!/^[A-Za-z0-9_.-]+\\.bin$/.test(fitxer) || fitxer.includes(\"..\")) {\n    msg.statusCode = 400;\n    msg.payload = \"Nom de fitxer no valid\";\n    return [null, msg];\n}\nmsg.filename = \"/home/pau/ota/\" + fitxer;\nnode.log(\"OTA: \" + msg.req.ip + \" demana \" + fitxer);   // queda al registre de Node-RED\nreturn [msg, null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 120,
+    "wires": [
+      [
+        "acdcc8f5b2476f8b"
+      ],
+      [
+        "8f1432d9f978126d"
+      ]
+    ]
+  },
+  {
+    "id": "acdcc8f5b2476f8b",
+    "type": "file in",
+    "z": "a80647086ee7e673",
+    "name": "Llegeix el .bin",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "",
+    "chunk": false,
+    "sendError": false,
+    "encoding": "none",
+    "allProps": false,
+    "x": 600,
+    "y": 100,
+    "wires": [
+      [
+        "6d095da8d7228ac7"
+      ]
+    ]
+  },
+  {
+    "id": "6d095da8d7228ac7",
+    "type": "function",
+    "z": "a80647086ee7e673",
+    "name": "Capçaleres del .bin",
+    "func": "// NOU PRÀCTICA 5\n// El .bin ja és a msg.payload (Buffer). L'httpUpdate de l'ESP32 vol saber que és un\n// binari; la mida (Content-Length) la posa Node-RED sol.\nmsg.statusCode = 200;\nmsg.headers = { \"Content-Type\": \"application/octet-stream\" };\nnode.log(\"OTA: envio \" + msg.filename + \" (\" + msg.payload.length + \" bytes)\");\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 820,
+    "y": 100,
+    "wires": [
+      [
+        "8f1432d9f978126d"
+      ]
+    ]
+  },
+  {
+    "id": "8f1432d9f978126d",
+    "type": "http response",
+    "z": "a80647086ee7e673",
+    "name": "Resposta",
+    "statusCode": "",
+    "headers": {},
+    "x": 1030,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "0d9f56b6eff03c5e",
+    "type": "catch",
+    "z": "a80647086ee7e673",
+    "name": "Si no hi és",
+    "scope": [
+      "acdcc8f5b2476f8b"
+    ],
+    "uncaught": false,
+    "x": 600,
+    "y": 200,
+    "wires": [
+      [
+        "222c22f2ceda0162"
+      ]
+    ]
+  },
+  {
+    "id": "222c22f2ceda0162",
+    "type": "function",
+    "z": "a80647086ee7e673",
+    "name": "Fitxer no trobat",
+    "func": "// NOU PRÀCTICA 5\n// El \"file in\" no ha trobat el fitxer: responem 404 i l'AtomS3 ho dirà per MQTT (ack/ota)\nmsg.statusCode = 404;\nmsg.payload = \"No hi ha aquest fitxer al Raspberry\";\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 820,
+    "y": 200,
+    "wires": [
+      [
+        "8f1432d9f978126d"
+      ]
+    ]
+  },
+  {
+    "id": "5a8f32d81da15452",
+    "type": "http in",
+    "z": "a80647086ee7e673",
+    "name": "GET /ota-puja",
+    "url": "/ota-puja",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 320,
+    "wires": [
+      [
+        "56c00d2c6289450d"
+      ]
+    ]
+  },
+  {
+    "id": "56c00d2c6289450d",
+    "type": "template",
+    "z": "a80647086ee7e673",
+    "name": "Formulari per pujar el .bin",
+    "field": "payload",
+    "fieldType": "msg",
+    "format": "html",
+    "syntax": "plain",
+    "template": "<!doctype html>\n<html lang=\"ca\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Puja un firmware</title>\n<style>\n  body { font-family: sans-serif; max-width: 480px; margin: 40px auto; padding: 0 16px; }\n  label { display: block; margin: 14px 0 4px; }\n  button { margin-top: 16px; padding: 8px 16px; }\n</style>\n</head>\n<body>\n<h2>P5 · Puja un firmware per a l'OTA</h2>\n<form method=\"post\" action=\"/ota-puja\" enctype=\"multipart/form-data\">\n  <label>Versió (per exemple 1.1)</label>\n  <input name=\"versio\" required pattern=\"[0-9]+(\\.[0-9]+)*\">\n  <label>Fitxer p5_node.ino.bin (Arduino IDE: Sketch → Export Compiled Binary)</label>\n  <input type=\"file\" name=\"fitxer\" accept=\".bin\" required>\n  <br><button type=\"submit\">Puja</button>\n</form>\n<p>Es desa com a /home/pau/ota/p5_node_&lt;versió&gt;.bin. Després, al bot de Telegram: /ota &lt;versió&gt;</p>\n</body>\n</html>",
+    "output": "str",
+    "x": 420,
+    "y": 320,
+    "wires": [
+      [
+        "050912f78501df40"
+      ]
+    ]
+  },
+  {
+    "id": "050912f78501df40",
+    "type": "http response",
+    "z": "a80647086ee7e673",
+    "name": "Pàgina",
+    "statusCode": "",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "x": 690,
+    "y": 320,
+    "wires": []
+  },
+  {
+    "id": "c75b69c046e19886",
+    "type": "http in",
+    "z": "a80647086ee7e673",
+    "name": "POST /ota-puja",
+    "url": "/ota-puja",
+    "method": "post",
+    "upload": true,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 400,
+    "wires": [
+      [
+        "bb2114d1b1f3d49e"
+      ]
+    ]
+  },
+  {
+    "id": "bb2114d1b1f3d49e",
+    "type": "function",
+    "z": "a80647086ee7e673",
+    "name": "Desa el .bin",
+    "func": "// NOU PRÀCTICA 5\n// Arriba el formulari de /ota-puja: el .bin a msg.req.files[0] i la versió a msg.req.body.versio.\n// El desem a /home/pau/ota/p5_node_<versió>.bin, que és on el busca el servidor OTA de sobre.\nconst versio = String((msg.req.body || {}).versio || \"\").trim();\nconst fitxer = (msg.req.files || [])[0];\nif (!/^[0-9]+(\\.[0-9]+)*$/.test(versio) || !fitxer || !fitxer.originalname.endsWith(\".bin\")) {\n    msg.statusCode = 400;\n    msg.payload = \"Cal una versio (per exemple 1.1) i un fitxer .bin\";\n    return [null, msg];\n}\nmsg.filename = \"/home/pau/ota/p5_node_\" + versio + \".bin\";\nmsg.payload = fitxer.buffer;          // el contingut del .bin\nmsg.versio = versio;\nnode.log(\"OTA: desant \" + msg.filename + \" (\" + fitxer.size + \" bytes)\");\nreturn [msg, null];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 360,
+    "y": 400,
+    "wires": [
+      [
+        "1ff4de348e348cd0"
+      ],
+      [
+        "b381e7e4b5e5fb95"
+      ]
+    ]
+  },
+  {
+    "id": "1ff4de348e348cd0",
+    "type": "file",
+    "z": "a80647086ee7e673",
+    "name": "Escriu a /home/pau/ota",
+    "filename": "filename",
+    "filenameType": "msg",
+    "appendNewline": false,
+    "createDir": true,
+    "overwriteFile": "true",
+    "encoding": "none",
+    "x": 600,
+    "y": 380,
+    "wires": [
+      [
+        "4c1f96021f130ce8"
+      ]
+    ]
+  },
+  {
+    "id": "4c1f96021f130ce8",
+    "type": "function",
+    "z": "a80647086ee7e673",
+    "name": "Confirma",
+    "func": "// NOU PRÀCTICA 5\n// El fitxer ja és al Raspberry: ho confirmem a la pàgina i diem què cal escriure al bot\nmsg.statusCode = 200;\nmsg.headers = { \"Content-Type\": \"text/html; charset=utf-8\" };\nmsg.payload = \"<p>Desat: \" + msg.filename + \" (\" + msg.req.files[0].size + \" bytes).</p>\" +\n              \"<p>Ara, al bot de Telegram: <b>/ota \" + msg.versio + \"</b></p>\" +\n              \"<p><a href='/ota-puja'>Puja'n un altre</a></p>\";\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 820,
+    "y": 380,
+    "wires": [
+      [
+        "b381e7e4b5e5fb95"
+      ]
+    ]
+  },
+  {
+    "id": "b381e7e4b5e5fb95",
+    "type": "http response",
+    "z": "a80647086ee7e673",
+    "name": "Resposta de la pujada",
+    "statusCode": "",
+    "headers": {},
+    "x": 1040,
+    "y": 420,
+    "wires": []
+  },
+  {
+    "id": "79fb2e284586a2f0",
+    "type": "catch",
+    "z": "a80647086ee7e673",
+    "name": "Si no es pot desar",
+    "scope": [
+      "1ff4de348e348cd0"
+    ],
+    "uncaught": false,
+    "x": 600,
+    "y": 460,
+    "wires": [
+      [
+        "ed213542f42ca213"
+      ]
+    ]
+  },
+  {
+    "id": "ed213542f42ca213",
+    "type": "function",
+    "z": "a80647086ee7e673",
+    "name": "Error en desar",
+    "func": "// NOU PRÀCTICA 5\n// No s'ha pogut escriure el fitxer (permisos, disc ple...): ho diem a la pàgina\nmsg.statusCode = 500;\nmsg.payload = \"No s'ha pogut desar el fitxer: \" + (msg.error ? msg.error.message : \"error\");\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 820,
+    "y": 460,
+    "wires": [
+      [
+        "b381e7e4b5e5fb95"
+      ]
+    ]
+  },
+  {
+    "id": "8bddc5a837a1cc27",
+    "type": "tab",
+    "label": "P5 · ThingsBoard",
+    "disabled": false,
+    "info": "Pont (gateway) entre el Mosquitto del Raspberry i ThingsBoard Cloud: telemetria, atributs i ordres (RPC). Exercicis 3 i 4 de la P5."
+  },
+  {
+    "id": "ebecfad1d684d7e1",
+    "type": "mqtt in",
+    "z": "8bddc5a837a1cc27",
+    "name": "Telemetria (tots els nodes)",
+    "topic": "uvic/se2627/pauvila/+/telemetria/+",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 80,
+    "wires": [
+      [
+        "acd2819c204ac49f"
+      ]
+    ]
+  },
+  {
+    "id": "acd2819c204ac49f",
+    "type": "function",
+    "z": "8bddc5a837a1cc27",
+    "name": "Guarda per a ThingsBoard",
+    "func": "// NOU PRÀCTICA 5\n// Apunta l'últim valor de cada aparell per enviar-lo a ThingsBoard cada 15 s.\n// El pla gratuït de ThingsBoard només admet 5 dispositius (el gateway en compta un)\n// i 1 milió de dades al mes: per això hi enviem 4 aparells i no cada 5 s.\nconst A_THINGSBOARD = [\"node01\", \"node02\", \"node03\", \"node04\"];\nconst parts = msg.topic.split(\"/\");            // uvic/se2627/pauvila/<aparell>/telemetria/<magnitud>\nconst aparell = parts[3], magnitud = parts[5];\nif (!A_THINGSBOARD.includes(aparell)) return null;\n\nconst pendent = flow.get(\"perTB\") || {};\nif (!pendent[aparell]) pendent[aparell] = {};\npendent[aparell][magnitud] = msg.payload.valor;\nflow.set(\"perTB\", pendent);\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 470,
+    "y": 80,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "8094614181cd31af",
+    "type": "inject",
+    "z": "8bddc5a837a1cc27",
+    "name": "Cada 15 s",
+    "props": [],
+    "repeat": "15",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "10",
+    "topic": "",
+    "x": 140,
+    "y": 140,
+    "wires": [
+      [
+        "dae6a0620b1aaa9f"
+      ]
+    ]
+  },
+  {
+    "id": "dae6a0620b1aaa9f",
+    "type": "function",
+    "z": "8bddc5a837a1cc27",
+    "name": "Paquet per a ThingsBoard",
+    "func": "// NOU PRÀCTICA 5\n// Cada 15 s: un sol missatge amb l'últim valor de cada aparell, en el format de la\n// Gateway API de ThingsBoard (tema v1/gateway/telemetry):\n//   {\"node01\":[{\"ts\":1765...,\"values\":{\"temp\":24.1,\"hum\":45}}], \"node02\":[...]}\n// Si un aparell no ha enviat res des de l'últim paquet, no hi surt: ThingsBoard també\n// veu quan un aparell calla.\nconst pendent = flow.get(\"perTB\") || {};\nconst ara = Date.now();\nconst paquet = {};\nfor (const aparell in pendent) paquet[aparell] = [{ ts: ara, values: pendent[aparell] }];\nflow.set(\"perTB\", {});\nif (Object.keys(paquet).length === 0) return null;\nreturn { topic: \"v1/gateway/telemetry\", payload: paquet, qos: 1 };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 470,
+    "y": 140,
+    "wires": [
+      [
+        "c2d79ca42b05f810"
+      ]
+    ]
+  },
+  {
+    "id": "c2d79ca42b05f810",
+    "type": "mqtt out",
+    "z": "8bddc5a837a1cc27",
+    "name": "Cap a ThingsBoard",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "9ccb416af7ffce4d",
+    "x": 830,
+    "y": 200,
+    "wires": []
+  },
+  {
+    "id": "3c76e1fb32bd6312",
+    "type": "inject",
+    "z": "8bddc5a837a1cc27",
+    "name": "En arrencar i cada 10 min",
+    "props": [],
+    "repeat": "600",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "x": 180,
+    "y": 220,
+    "wires": [
+      [
+        "0c16ff0c8ef8a68f"
+      ]
+    ]
+  },
+  {
+    "id": "0c16ff0c8ef8a68f",
+    "type": "postgresql",
+    "z": "8bddc5a837a1cc27",
+    "name": "Ubicacions (inventari P4)",
+    "query": "SELECT device_id, ubicacio FROM dispositius ORDER BY device_id;",
+    "postgreSQLConfig": "p4invpgcfg00001",
+    "split": false,
+    "rowsPerMsg": 1,
+    "outputs": 1,
+    "x": 430,
+    "y": 220,
+    "wires": [
+      [
+        "b4012b3fdb200e9d"
+      ]
+    ]
+  },
+  {
+    "id": "b4012b3fdb200e9d",
+    "type": "function",
+    "z": "8bddc5a837a1cc27",
+    "name": "Connecta i descriu els nodes",
+    "func": "// NOU PRÀCTICA 5\n// Diu a ThingsBoard quins aparells hi ha darrere del gateway i on són:\n//   v1/gateway/connect     {\"device\":\"node01\",\"type\":\"Node P5\"}  -> crea el dispositiu (perfil \"Node P5\")\n//   v1/gateway/attributes  {\"node01\":{\"ubicacio\":\"Laboratori\"}, ...}\n// msg.payload: les files de l'inventari de la P4 (PostgreSQL)\nconst A_THINGSBOARD = [\"node01\", \"node02\", \"node03\", \"node04\"];\nconst missatges = [];\nconst atributs = {};\nfor (const fila of msg.payload) {\n    if (!A_THINGSBOARD.includes(fila.device_id)) continue;\n    missatges.push({ topic: \"v1/gateway/connect\", payload: { device: fila.device_id, type: \"Node P5\" }, qos: 1 });\n    atributs[fila.device_id] = { ubicacio: fila.ubicacio };\n}\nmissatges.push({ topic: \"v1/gateway/attributes\", payload: atributs, qos: 1 });\nreturn [missatges];     // diversos missatges per la mateixa sortida",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 640,
+    "y": 260,
+    "wires": [
+      [
+        "c2d79ca42b05f810"
+      ]
+    ]
+  },
+  {
+    "id": "07161078c721e9d3",
+    "type": "mqtt in",
+    "z": "8bddc5a837a1cc27",
+    "name": "Estat de node01",
+    "topic": "uvic/se2627/pauvila/node01/status/#",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 320,
+    "wires": [
+      [
+        "5f13dfeca8338865"
+      ]
+    ]
+  },
+  {
+    "id": "01eadf0a2cb8a1fe",
+    "type": "mqtt in",
+    "z": "8bddc5a837a1cc27",
+    "name": "Configuració de node01",
+    "topic": "uvic/se2627/pauvila/node01/config/#",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 370,
+    "wires": [
+      [
+        "5f13dfeca8338865"
+      ]
+    ]
+  },
+  {
+    "id": "5f13dfeca8338865",
+    "type": "function",
+    "z": "8bddc5a837a1cc27",
+    "name": "Estat i config de node01",
+    "func": "// NOU PRÀCTICA 5\n// L'estat i la configuració de node01 (temes retinguts de la P3 i la P5) es copien a\n// ThingsBoard com a atributs del dispositiu node01, perquè el tauler els pugui mostrar.\n//   .../status               \"online\"/\"offline\"   -> connexio\n//   .../status/transmissio   \"running\"/\"paused\"   -> transmissio\n//   .../status/versio        \"1.0\"                -> versio\n//   .../config/periode       {\"valor\":5}          -> periode\n//   .../config/llindars      {\"valor\":{tmin,...}} -> tmin, tmax, hmin, hmax\n// També s'apunten a la memòria del flux: els fa servir \"Ordre de ThingsBoard\" per\n// contestar quan l'interruptor o el lliscant del tauler pregunten com està el node.\nconst t = msg.topic;\nlet a = {};\nif (t.endsWith(\"/status\"))            a.connexio = msg.payload;\nelse if (t.endsWith(\"/transmissio\"))  a.transmissio = msg.payload;\nelse if (t.endsWith(\"/versio\"))       a.versio = msg.payload;\nelse if (t.endsWith(\"/periode\"))      a.periode = msg.payload.valor;\nelse if (t.endsWith(\"/llindars\"))     a = msg.payload.valor;\nelse return null;\n\nfor (const clau in a) flow.set(clau, a[clau]);\nreturn { topic: \"v1/gateway/attributes\", payload: { node01: a }, qos: 1 };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 460,
+    "y": 340,
+    "wires": [
+      [
+        "c2d79ca42b05f810"
+      ]
+    ]
+  },
+  {
+    "id": "51114db1e18080f7",
+    "type": "mqtt in",
+    "z": "8bddc5a837a1cc27",
+    "name": "Ordres de ThingsBoard (RPC)",
+    "topic": "v1/gateway/rpc",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "9ccb416af7ffce4d",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 180,
+    "y": 460,
+    "wires": [
+      [
+        "aac2accbf7f334c5",
+        "a7bc42ec5ee88898"
+      ]
+    ]
+  },
+  {
+    "id": "aac2accbf7f334c5",
+    "type": "function",
+    "z": "8bddc5a837a1cc27",
+    "name": "Ordre de ThingsBoard",
+    "func": "// NOU PRÀCTICA 5\n// ThingsBoard envia les ordres dels controls del tauler (RPC) al gateway pel tema v1/gateway/rpc:\n//   {\"device\":\"node01\",\"data\":{\"id\":12,\"method\":\"setTransmissio\",\"params\":true}}\n// Les convertim en els missatges MQTT de la P3/P5 cap a l'AtomS3 (sortida 1, pel Mosquitto)\n// i contestem a ThingsBoard pel mateix tema (sortida 2):  {\"device\":\"node01\",\"id\":12,\"data\":{...}}\nconst BASE = \"uvic/se2627/pauvila/\";\nconst dispositiu = msg.payload.device;\nconst rpc = msg.payload.data || {};\nconst id = \"tb\" + Date.now();\nlet ordre = null;                     // missatge cap al Mosquitto\nlet resposta = { success: true };     // el que tornem a ThingsBoard\n\nif (dispositiu !== \"node01\") {\n    // Els altres aparells són simulats: no tenen res a qui donar ordres\n    resposta = { success: false, error: \"només node01 té actuadors\" };\n} else if (rpc.method === \"getTransmissio\") {\n    // L'interruptor pregunta com està ara: true = transmetent\n    resposta = (flow.get(\"transmissio\") || \"running\") === \"running\";\n} else if (rpc.method === \"setTransmissio\") {\n    // L'interruptor: true = transmet, false = aturat (igual que el botó de la P3)\n    ordre = { topic: BASE + dispositiu + \"/cmd/transmissio\", payload: { id, valor: rpc.params ? \"repren\" : \"atura\" }, qos: 1, retain: false };\n} else if (rpc.method === \"getPeriode\") {\n    resposta = flow.get(\"periode\") || 5;\n} else if (rpc.method === \"setPeriode\") {\n    // El lliscant del període (igual que a la P3: retingut). Arrodonim: el lliscant de ThingsBoard pot enviar decimals (18.7)\n    ordre = { topic: BASE + dispositiu + \"/config/periode\", payload: { id, parametre: \"periode\", valor: Math.round(Number(rpc.params)) }, qos: 1, retain: true };\n} else if (rpc.method === \"ota\") {\n    // El botó d'actualitzar el firmware: params = \"1.1\" (exercici 2)\n    const versio = String(rpc.params);\n    ordre = { topic: BASE + dispositiu + \"/cmd/ota\", payload: { id, versio, fitxer: \"p5_node_\" + versio + \".bin\" }, qos: 1, retain: false };\n} else {\n    resposta = { success: false, error: \"ordre desconeguda: \" + rpc.method };\n}\n\nconst aThingsBoard = { topic: \"v1/gateway/rpc\", payload: { device: dispositiu, id: rpc.id, data: resposta }, qos: 1 };\nreturn [ordre, aThingsBoard];",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 470,
+    "y": 460,
+    "wires": [
+      [
+        "2617841f9e79900e"
+      ],
+      [
+        "6eca9a4efd45cf9f"
+      ]
+    ]
+  },
+  {
+    "id": "2617841f9e79900e",
+    "type": "mqtt out",
+    "z": "8bddc5a837a1cc27",
+    "name": "Ordres cap a node01",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "p3broker0000001",
+    "x": 760,
+    "y": 440,
+    "wires": []
+  },
+  {
+    "id": "6eca9a4efd45cf9f",
+    "type": "mqtt out",
+    "z": "8bddc5a837a1cc27",
+    "name": "Resposta a ThingsBoard",
+    "topic": "",
+    "qos": "",
+    "retain": "",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "9ccb416af7ffce4d",
+    "x": 770,
+    "y": 500,
+    "wires": []
+  },
+  {
+    "id": "a7bc42ec5ee88898",
+    "type": "debug",
+    "z": "8bddc5a837a1cc27",
+    "name": "RPC rebut de ThingsBoard",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 480,
+    "y": 520,
+    "wires": []
+  },
+  {
+    "id": "f2bf891951e2e2fe",
+    "type": "tab",
+    "label": "P4 · Alarmes",
+    "disabled": false,
+    "info": "",
+    "env": []
+  },
+  {
+    "id": "a2b1dd315cb1dffa",
+    "type": "mqtt in",
+    "z": "f2bf891951e2e2fe",
+    "name": "Temperatures (tots els nodes)",
+    "topic": "uvic/se2627/pauvila/+/telemetria/temp",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "p3broker0000001",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 200,
+    "y": 160,
+    "wires": [
+      [
+        "5935ee2427cff3b1"
+      ]
+    ]
+  },
+  {
+    "id": "5935ee2427cff3b1",
+    "type": "function",
+    "z": "f2bf891951e2e2fe",
+    "name": "Histeresi de temperatura",
+    "func": "// Llindars de l'alarma de temperatura (°C)\nconst ENTRA = 26;   // entra en alarma quan passa de 26 °C\nconst SURT = 25;    // no en surt fins que baixa de 25 °C\n\n// El tema és: uvic/se2627/pauvila/<device_id>/telemetria/temp\nconst device = msg.topic.split(\"/\")[3];\nconst valor = msg.payload.valor;\n\n// Si no és un número, no fem res\nif (typeof valor !== \"number\") {\n    return null;\n}\n\n// Estat anterior d'aquest aparell (si encara no en té, és \"normal\")\nconst actiu = context.get(device) || false;\n\n// Decidim el nou estat\nlet nouEstat = actiu;\nif (!actiu && valor > ENTRA) {\n    nouEstat = true;     // entra en alarma\n}\nif (actiu && valor < SURT) {\n    nouEstat = false;    // surt de l'alarma\n}\n\n// Si l'estat no ha canviat, no escrivim res\nif (nouEstat === actiu) {\n    return null;\n}\n\n// Ha canviat: el recordem i preparem el punt per a InfluxDB\ncontext.set(device, nouEstat);\nmsg.payload = [\n    { actiu: nouEstat, valor: valor },\n    { device_id: device, magnitud: \"temp\" }\n];\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 510,
+    "y": 160,
+    "wires": [
+      [
+        "3b6e4215aa838f95",
+        "b84eefb2e0b531fc",
+        "965f15d2cff4f9de"
+      ]
+    ]
+  },
+  {
+    "id": "3b6e4215aa838f95",
+    "type": "influxdb out",
+    "z": "f2bf891951e2e2fe",
+    "influxdb": "939312a7be3def60",
+    "name": "Escriu l'alarma",
+    "measurement": "alarmes",
+    "precision": "",
+    "retentionPolicy": "freda",
+    "database": "database",
+    "precisionV18FluxV20": "ms",
+    "retentionPolicyV18Flux": "",
+    "org": "organisation",
+    "bucket": "bucket",
+    "x": 780,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "b84eefb2e0b531fc",
+    "type": "debug",
+    "z": "f2bf891951e2e2fe",
+    "name": "debug 4",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "false",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 760,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "965f15d2cff4f9de",
+    "type": "link out",
+    "z": "f2bf891951e2e2fe",
+    "name": "Cap al bot de Telegram (P5)",
+    "mode": "link",
+    "links": [
+      "e60e635bd7c2c3a2"
+    ],
+    "x": 785,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "p3broker0000001",
+    "type": "mqtt-broker",
+    "name": "Mosquitto (Raspberry)",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "nodered-pauvila",
+    "autoConnect": true,
+    "usetls": false,
+    "verifyservercert": false,
+    "compatmode": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": 0
+  },
+  {
+    "id": "939312a7be3def60",
+    "type": "influxdb",
+    "hostname": "127.0.0.1",
+    "port": 8086,
+    "protocol": "http",
+    "database": "iot",
+    "name": "InfluxDB local",
+    "usetls": false,
+    "tls": "",
+    "influxdbVersion": "1.x",
+    "url": "http://localhost:8086",
+    "timeout": 10,
+    "rejectUnauthorized": true
+  },
+  {
+    "id": "p4invpgcfg00001",
+    "type": "postgreSQLConfig",
+    "name": "Inventari (PostgreSQL)",
+    "host": "127.0.0.1",
+    "hostFieldType": "str",
+    "port": 5432,
+    "portFieldType": "num",
+    "database": "inventari",
+    "databaseFieldType": "str",
+    "ssl": "false",
+    "sslFieldType": "bool",
+    "applicationName": "",
+    "applicationNameType": "str",
+    "max": 10,
+    "maxFieldType": "num",
+    "idle": 1000,
+    "idleFieldType": "num",
+    "connectionTimeout": 10000,
+    "connectionTimeoutFieldType": "num",
+    "userFieldType": "cred",
+    "userEnv": "",
+    "passwordFieldType": "cred",
+    "passwordEnv": ""
+  },
+  {
+    "id": "019ff8b421408495",
+    "type": "telegram bot",
+    "botname": "Pauvila_lab_bot",
+    "usernames": "",
+    "chatids": "8956143497",
+    "baseapiurl": "",
+    "testenvironment": false,
+    "updatemode": "polling",
+    "pollinterval": 300,
+    "usesocks": false,
+    "sockshost": "",
+    "socksprotocol": "socks5",
+    "socksport": 6667,
+    "socksusername": "anonymous",
+    "sockspassword": "",
+    "bothost": "",
+    "botpath": "",
+    "localbothost": "0.0.0.0",
+    "localbotport": 8443,
+    "publicbotport": 8443,
+    "privatekey": "",
+    "certificate": "",
+    "useselfsignedcertificate": false,
+    "sslterminated": false,
+    "verboselogging": false
+  },
+  {
+    "id": "9ccb416af7ffce4d",
+    "type": "mqtt-broker",
+    "name": "ThingsBoard Cloud (Gateway P5)",
+    "broker": "mqtt.thingsboard.cloud",
+    "port": "8883",
+    "tls": "39bec431019a8152",
+    "clientid": "pauvila-gateway-p5",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "39bec431019a8152",
+    "type": "tls-config",
+    "name": "TLS (certificats del sistema)",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "mqtt.thingsboard.cloud",
+    "verifyservercert": true,
+    "alpnprotocol": ""
+  }
+]
