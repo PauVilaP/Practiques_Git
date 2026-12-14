@@ -1,0 +1,83 @@
+{
+  "name": "P5 · Alarmes a Telegram",
+  "nodes": [
+    {
+      "type": "org.thingsboard.rule.engine.metadata.TbGetAttributesNode",
+      "name": "Afegeix la ubicació",
+      "configuration": {
+        "clientAttributeNames": [
+          "ubicacio"
+        ],
+        "sharedAttributeNames": [],
+        "serverAttributeNames": [],
+        "latestTsKeyNames": [],
+        "getLatestValueWithTs": false,
+        "tellFailureIfAbsent": false,
+        "fetchTo": "METADATA"
+      },
+      "additionalInfo": {
+        "description": "Llegeix l'atribut ubicacio de l'aparell que ha fet saltar l'alarma",
+        "layoutX": 300,
+        "layoutY": 150
+      }
+    },
+    {
+      "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+      "name": "Munta el missatge",
+      "configuration": {
+        "scriptLang": "TBEL",
+        "tbelScript": "// NOU PRÀCTICA 5 - Avís d'alarma de ThingsBoard cap al bot de Telegram\n// Hi arriba cada alarma que una regla del perfil Node P5 crea o esborra.\n//   msg      = l'alarma: type (\"Temperatura alta\"...), severity, status...\n//   metadata = dades extra; cs_ubicacio és la ubicació de l'aparell (node anterior)\n\nvar aparell = msg.originatorName;\nif (aparell == null) { aparell = metadata.deviceName; }\nvar lloc = aparell;\nif (metadata.cs_ubicacio != null) { lloc = metadata.cs_ubicacio + \" (\" + aparell + \")\"; }\n\n// Gravetat en català, amb una icona de color\nvar icona = \"⚠️\";\nvar gravetat = msg.severity;\nif (msg.severity == \"CRITICAL\") { icona = \"🔴\"; gravetat = \"crítica\"; }\nif (msg.severity == \"MAJOR\") { icona = \"🟠\"; gravetat = \"greu\"; }\n\n// L'alarma s'ha esborrat sola (la condició de neteja s'ha complert)?\nvar esborrada = msg.cleared == true || msgType == \"ALARM_CLEAR\";\n\nvar text;\nif (esborrada) {\n    text = \"✅ ThingsBoard: s'ha acabat l'alarma «\" + msg.type + \"» a \" + lloc;\n} else {\n    text = icona + \" ThingsBoard: alarma «\" + msg.type + \"» (\" + gravetat + \") a \" + lloc;\n}\n\n// El que espera l'API de Telegram (sendMessage): a quin xat i quin text\nvar missatge = {chat_id: \"8956143497\", text: text};\nreturn {msg: missatge, metadata: metadata, msgType: msgType};",
+        "jsScript": "return {msg: msg, metadata: metadata, msgType: msgType};"
+      },
+      "additionalInfo": {
+        "description": "Converteix l'alarma en el text del missatge de Telegram",
+        "layoutX": 600,
+        "layoutY": 150
+      }
+    },
+    {
+      "type": "org.thingsboard.rule.engine.rest.TbRestApiCallNode",
+      "name": "Envia a Telegram",
+      "configuration": {
+        "restEndpointUrlPattern": "https://api.telegram.org/bot${secret:telegramBotToken;type:TEXT}/sendMessage",
+        "requestMethod": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "parseToPlainText": false,
+        "ignoreRequestBody": false,
+        "enableProxy": false,
+        "useSystemProxyProperties": false,
+        "proxyHost": null,
+        "proxyPort": 0,
+        "proxyUser": null,
+        "proxyPassword": null,
+        "readTimeoutMs": 10000,
+        "maxParallelRequestsCount": 0,
+        "maxInMemoryBufferSizeInKb": 256,
+        "requestBodyTemplate": null,
+        "credentials": {
+          "type": "anonymous"
+        }
+      },
+      "additionalInfo": {
+        "description": "Crida l'API de Telegram. El token del bot és al Secrets storage (telegramBotToken), no aquí",
+        "layoutX": 900,
+        "layoutY": 150
+      }
+    }
+  ],
+  "connections": [
+    {
+      "fromIndex": 0,
+      "toIndex": 1,
+      "type": "Success"
+    },
+    {
+      "fromIndex": 1,
+      "toIndex": 2,
+      "type": "Success"
+    }
+  ],
+  "firstNodeIndex": 0
+}

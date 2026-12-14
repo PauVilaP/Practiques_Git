@@ -1,0 +1,18 @@
+{
+  "name": "Node P5",
+  "type": "DEFAULT",
+  "transportType": "DEFAULT",
+  "profileData": {
+    "configuration": {
+      "type": "DEFAULT"
+    },
+    "transportConfiguration": {
+      "type": "DEFAULT"
+    },
+    "provisionConfiguration": {
+      "type": "DISABLED",
+      "provisionDeviceSecret": null
+    },
+    "alarms": null
+  }
+}

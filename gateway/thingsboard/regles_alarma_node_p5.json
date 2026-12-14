@@ -1,0 +1,246 @@
+[
+  {
+    "name": "Node inactiu",
+    "configuration": {
+      "type": "ALARM",
+      "output": null,
+      "arguments": {
+        "active": {
+          "refEntityKey": {
+            "key": "active",
+            "type": "ATTRIBUTE",
+            "scope": "SERVER_SCOPE"
+          },
+          "defaultValue": ""
+        }
+      },
+      "createRules": {
+        "CRITICAL": {
+          "condition": {
+            "type": "SIMPLE",
+            "expression": {
+              "type": "SIMPLE",
+              "filters": [
+                {
+                  "argument": "active",
+                  "valueType": "BOOLEAN",
+                  "operation": "AND",
+                  "predicates": [
+                    {
+                      "type": "BOOLEAN",
+                      "operation": "EQUAL",
+                      "value": {
+                        "staticValue": false,
+                        "dynamicValueArgument": null
+                      }
+                    }
+                  ]
+                }
+              ],
+              "operation": "AND"
+            },
+            "schedule": null
+          },
+          "alarmDetails": null,
+          "dashboardId": null
+        }
+      },
+      "clearRule": {
+        "condition": {
+          "type": "SIMPLE",
+          "expression": {
+            "type": "SIMPLE",
+            "filters": [
+              {
+                "argument": "active",
+                "valueType": "BOOLEAN",
+                "operation": "AND",
+                "predicates": [
+                  {
+                    "type": "BOOLEAN",
+                    "operation": "EQUAL",
+                    "value": {
+                      "staticValue": true,
+                      "dynamicValueArgument": null
+                    }
+                  }
+                ]
+              }
+            ],
+            "operation": "AND"
+          },
+          "schedule": null
+        },
+        "alarmDetails": null,
+        "dashboardId": null
+      },
+      "propagate": false,
+      "propagateToOwner": false,
+      "propagateToOwnerHierarchy": false,
+      "propagateToTenant": false,
+      "propagateRelationTypes": null
+    }
+  },
+  {
+    "name": "Temperatura alta",
+    "configuration": {
+      "type": "ALARM",
+      "output": null,
+      "arguments": {
+        "temp": {
+          "refEntityKey": {
+            "key": "temp",
+            "type": "TS_LATEST"
+          },
+          "defaultValue": ""
+        }
+      },
+      "createRules": {
+        "MAJOR": {
+          "condition": {
+            "type": "SIMPLE",
+            "expression": {
+              "type": "SIMPLE",
+              "filters": [
+                {
+                  "argument": "temp",
+                  "valueType": "NUMERIC",
+                  "operation": "AND",
+                  "predicates": [
+                    {
+                      "type": "NUMERIC",
+                      "operation": "GREATER",
+                      "value": {
+                        "staticValue": 26,
+                        "dynamicValueArgument": null
+                      }
+                    }
+                  ]
+                }
+              ],
+              "operation": "AND"
+            },
+            "schedule": null
+          },
+          "alarmDetails": null,
+          "dashboardId": null
+        }
+      },
+      "clearRule": {
+        "condition": {
+          "type": "SIMPLE",
+          "expression": {
+            "type": "SIMPLE",
+            "filters": [
+              {
+                "argument": "temp",
+                "valueType": "NUMERIC",
+                "operation": "AND",
+                "predicates": [
+                  {
+                    "type": "NUMERIC",
+                    "operation": "LESS",
+                    "value": {
+                      "staticValue": 25,
+                      "dynamicValueArgument": null
+                    }
+                  }
+                ]
+              }
+            ],
+            "operation": "AND"
+          },
+          "schedule": null
+        },
+        "alarmDetails": null,
+        "dashboardId": null
+      },
+      "propagate": false,
+      "propagateToOwner": false,
+      "propagateToOwnerHierarchy": false,
+      "propagateToTenant": false,
+      "propagateRelationTypes": null
+    }
+  },
+  {
+    "name": "Humitat alta",
+    "configuration": {
+      "type": "ALARM",
+      "output": null,
+      "arguments": {
+        "hum": {
+          "refEntityKey": {
+            "key": "hum",
+            "type": "TS_LATEST"
+          },
+          "defaultValue": ""
+        }
+      },
+      "createRules": {
+        "MAJOR": {
+          "condition": {
+            "type": "SIMPLE",
+            "expression": {
+              "type": "SIMPLE",
+              "filters": [
+                {
+                  "argument": "hum",
+                  "valueType": "NUMERIC",
+                  "operation": "AND",
+                  "predicates": [
+                    {
+                      "type": "NUMERIC",
+                      "operation": "GREATER",
+                      "value": {
+                        "staticValue": 80,
+                        "dynamicValueArgument": null
+                      }
+                    }
+                  ]
+                }
+              ],
+              "operation": "AND"
+            },
+            "schedule": null
+          },
+          "alarmDetails": null,
+          "dashboardId": null
+        }
+      },
+      "clearRule": {
+        "condition": {
+          "type": "SIMPLE",
+          "expression": {
+            "type": "SIMPLE",
+            "filters": [
+              {
+                "argument": "hum",
+                "valueType": "NUMERIC",
+                "operation": "AND",
+                "predicates": [
+                  {
+                    "type": "NUMERIC",
+                    "operation": "LESS",
+                    "value": {
+                      "staticValue": 75,
+                      "dynamicValueArgument": null
+                    }
+                  }
+                ]
+              }
+            ],
+            "operation": "AND"
+          },
+          "schedule": null
+        },
+        "alarmDetails": null,
+        "dashboardId": null
+      },
+      "propagate": false,
+      "propagateToOwner": false,
+      "propagateToOwnerHierarchy": false,
+      "propagateToTenant": false,
+      "propagateRelationTypes": null
+    }
+  }
+]
